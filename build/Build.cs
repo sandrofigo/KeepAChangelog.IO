@@ -1,103 +1,85 @@
-using System;
-using System.IO;
-using System.Linq;
-using System.Text;
-using KeepAChangelog.IO;
-using Microsoft.AspNetCore.StaticFiles;
 using NuGet.Versioning;
-using Nuke.Common;
-using Nuke.Common.CI;
-using Nuke.Common.CI.GitHubActions;
-using Nuke.Common.Execution;
-using Nuke.Common.Git;
-using Nuke.Common.IO;
-using Nuke.Common.ProjectModel;
-using Nuke.Common.Tooling;
-using Nuke.Common.Tools.DotNet;
-using Nuke.Common.Tools.GitHub;
-using Octokit;
-using Serilog;
-using static Nuke.Common.EnvironmentInfo;
-using static Nuke.Common.IO.PathConstruction;
-using Project = Nuke.Common.ProjectModel.Project;
-using Release = Octokit.Release;
 
-class Build : NukeBuild
+[Entry(nameof(Test))]
+partial class Build
 {
-    public static int Main() => Execute<Build>(x => x.Test);
+    [Parameter("Configuration to build")]
+    Configuration Configuration = IsLocalBuild ? Configuration.Debug : Configuration.Release;
 
-    [Parameter("Configuration to build - Default is 'Debug' (local) or 'Release' (server)")]
-    readonly Configuration Configuration = IsLocalBuild ? Configuration.Debug : Configuration.Release;
+    [Parameter("NuGet API Key")]
+    string? NuGetApiKey;
 
-    [Solution] readonly Solution Solution;
+    [Parameter("Solution to build and test")]
+    Solution Solution;
 
-    [GitRepository] readonly GitRepository GitRepository;
+    [Parameter("Project to pack")]
+    Project Project;
 
-    [Parameter("NuGet API Key"), Secret] readonly string NuGetApiKey;
+    static AbsolutePath PublishDirectory => RootDirectory / "publish";
 
-    Project KeepAChangelogProject => Solution.GetProject("KeepAChangelog.IO");
+    static AbsolutePath ChangelogFile => RootDirectory / "CHANGELOG.md";
 
-    readonly AbsolutePath PublishDirectory = RootDirectory / "publish";
-    readonly AbsolutePath ChangelogFile = RootDirectory / "CHANGELOG.md";
+    static SemanticVersion? VersionTag =>
+        Git.GetCurrentTags()
+            .Select(t => SemanticVersion.TryParse(t.TrimStart('v'), out SemanticVersion? v) ? v : null)
+            .OfType<SemanticVersion>()
+            .OrderByDescending(v => v)
+            .FirstOrDefault();
 
     SemanticVersion Version = new(0, 0, 1, "prerelease");
 
-    Target Clean => _ => _
+    Step Clean => _ => _
         .Executes(() =>
         {
-            DotNetTasks.DotNetClean(s => s
-                .SetProject(Solution)
-                .SetConfiguration(Configuration)
-            );
+            DotNet.Clean(Solution)
+                .Configuration(Configuration)
+                .Run();
 
             PublishDirectory.CreateOrCleanDirectory();
         });
 
-    Target Restore => _ => _
+    Step Restore => _ => _
         .DependsOn(Clean)
         .Executes(() =>
         {
-            DotNetTasks.DotNetRestore(s => s
-                .SetProjectFile(Solution)
-            );
+            DotNet.Restore(Solution).Run();
         });
 
-    Target Compile => _ => _
+    Step Compile => _ => _
         .DependsOn(Restore)
         .Executes(() =>
         {
-            DotNetTasks.DotNetBuild(s => s
-                .SetProjectFile(Solution)
-                .SetConfiguration(Configuration)
-                .EnableNoRestore()
-            );
+            DotNet.Build(Solution)
+                .Configuration(Configuration)
+                .NoRestore()
+                .Run();
         });
 
-    Target ValidateChangelog => _ => _
+    Step ValidateChangelog => _ => _
         .Executes(() =>
         {
-            Assert.True(Changelog.IsFormattedFile(ChangelogFile), "CHANGELOG.md is not valid or not formatted, run the FormatChangelog target to fix it");
+            Assert.True(Changelog.IsFormatted(ChangelogFile), "CHANGELOG.md is not valid or not formatted, run the FormatChangelog step to fix it");
 
             Log.Information("CHANGELOG.md is valid");
         });
 
-    Target Test => _ => _
+    Step Test => _ => _
         .DependsOn(Compile, ValidateChangelog)
         .Executes(() =>
         {
-            DotNetTasks.DotNetTest(s => s
-                .SetProjectFile(Solution)
-                .SetConfiguration(Configuration)
-                .EnableNoBuild()
-            );
+            DotNet.Test()
+                .Solution(Solution)
+                .Configuration(Configuration)
+                .NoBuild()
+                .Run();
         });
 
-    Target Pack => _ => _
+    Step Pack => _ => _
         .DependsOn(Compile, Test)
         .Executes(() =>
         {
-            if (GitRepository.CurrentCommitHasVersionTag())
-                Version = GitRepository.GetLatestVersionTagOnCurrentCommit();
+            if (VersionTag is { } tag)
+                Version = tag;
 
             Log.Information("Version {Version}", Version);
 
@@ -110,113 +92,80 @@ class Build : NukeBuild
             string informationalVersion = Version.ToFullString();
             Log.Information("Informational Version {InformationalVersion}", informationalVersion);
 
-            DotNetTasks.DotNetPack(s => s
-                .SetProject(KeepAChangelogProject)
-                .SetConfiguration(Configuration)
-                .SetOutputDirectory(PublishDirectory)
-                .SetVersion(Version.ToString())
-                .SetFileVersion(fileVersion)
-                .SetAssemblyVersion(assemblyVersion)
-                .SetInformationalVersion(informationalVersion)
-                .EnableDeterministic()
-                .EnableContinuousIntegrationBuild()
-                .SetCopyright($"Copyright {DateTime.UtcNow.Year} © Sandro Figo")
-                .EnableNoRestore()
-            );
+            DotNet.Pack(Project)
+                .Configuration(Configuration)
+                .Output(PublishDirectory)
+                .Version(Version.ToString())
+                .FileVersion(fileVersion)
+                .AssemblyVersion(assemblyVersion)
+                .InformationalVersion(informationalVersion)
+                .Deterministic()
+                .ContinuousIntegrationBuild()
+                .Copyright($"Copyright {DateTime.UtcNow.Year} © Sandro Figo")
+                .NoRestore()
+                .Run();
         });
 
-    Target PublishPackageToNuGet => _ => _
+    Step PublishPackageToNuGet => _ => _
         .DependsOn(Pack)
+        .Requires(() => NuGetApiKey)
         .Executes(() =>
         {
             foreach (AbsolutePath file in PublishDirectory.GlobFiles("*.nupkg"))
             {
-                DotNetTasks.DotNetNuGetPush(s => s
-                    .SetTargetPath(file)
-                    .SetSource("https://api.nuget.org/v3/index.json")
-                    .SetApiKey(NuGetApiKey)
-                    .EnableSkipDuplicate()
-                );
+                DotNet.NuGetPush(file)
+                    .Source("https://api.nuget.org/v3/index.json")
+                    .ApiKey(NuGetApiKey!)
+                    .SkipDuplicate()
+                    .Run();
             }
         });
 
-    Target PublishPackageToGithub => _ => _
+    Step PublishPackageToGithub => _ => _
         .DependsOn(Pack)
         .After(PublishPackageToNuGet)
+        .Requires(() => GitHubActions.Token)
         .Executes(() =>
         {
             foreach (AbsolutePath file in PublishDirectory.GlobFiles("*.nupkg"))
             {
-                DotNetTasks.DotNetNuGetPush(s => s
-                    .SetTargetPath(file)
-                    .SetSource($"https://nuget.pkg.github.com/{GitHubActions.Instance.RepositoryOwner}/index.json")
-                    .SetApiKey(GitHubActions.Instance.Token)
-                    .EnableSkipDuplicate()
-                );
+                DotNet.NuGetPush(file)
+                    .Source($"https://nuget.pkg.github.com/{GitHubActions.RepositoryOwner}/index.json")
+                    .ApiKey(GitHubActions.Token!)
+                    .SkipDuplicate()
+                    .Run();
             }
         });
 
-    Target FormatChangelog => _ => _
+    Step FormatChangelog => _ => _
         .Executes(() =>
         {
-            Changelog.FormatFile(ChangelogFile);
+            Changelog.Format(ChangelogFile);
             Log.Information("Successfully formatted CHANGELOG.md");
         });
 
-    Target PublishGitHubRelease => _ => _
+    Step PublishGitHubRelease => _ => _
         .DependsOn(Pack, FormatChangelog)
         .After(PublishPackageToNuGet)
-        .Executes(async () =>
+        .Requires(() => GitHubActions.Token)
+        .Executes(() =>
         {
-            Changelog changelog = Changelog.FromFile(ChangelogFile);
-            KeepAChangelog.IO.Release latestRelease = changelog.GetLatestRelease() ?? throw new InvalidOperationException("CHANGELOG.md does not contain a release");
-            var releaseBody = new StringBuilder();
+            SemanticVersion version = Assert.NotNull(VersionTag, "The current commit has no valid version tag");
 
-            releaseBody.AppendJoin(Environment.NewLine + Environment.NewLine, latestRelease.Categories.Order());
-
-            GitHubTasks.GitHubClient = new GitHubClient(new ProductHeaderValue("KeepAChangelog.IO"))
+            var release = new GitHubRelease
             {
-                Credentials = new Credentials(GitHubActions.Instance.Token)
-            };
-
-            string owner = GitRepository.GetGitHubOwner();
-            string name = GitRepository.GetGitHubName();
-
-            SemanticVersion version = GitRepository.GetLatestVersionTagOnCurrentCommit();
-
-            var newRelease = new NewRelease($"v{version}")
-            {
-                Draft = true,
+                Tag = $"v{version}",
                 Name = $"v{version}",
-                Prerelease = version.IsPrerelease,
-                Body = releaseBody.ToString()
+                Notes = Changelog.Read(ChangelogFile).GetReleaseNotes(version.ToString()),
+                Prerelease = version.IsPrerelease
             };
 
-            Release createdRelease = await GitHubTasks.GitHubClient.Repository.Release.Create(owner, name, newRelease);
+            release.AddAssets(PublishDirectory.GlobFiles("*.nupkg"));
 
-            foreach (AbsolutePath file in PublishDirectory.GlobFiles("*.nupkg"))
-            {
-                await using FileStream fileStream = File.OpenRead(file);
-
-                if (!new FileExtensionContentTypeProvider().TryGetContentType(file, out string contentType))
-                {
-                    contentType = "application/octet-stream";
-                }
-
-                var assetUpload = new ReleaseAssetUpload
-                {
-                    FileName = file.Name,
-                    ContentType = contentType,
-                    RawData = fileStream
-                };
-
-                await GitHubTasks.GitHubClient.Repository.Release.UploadAsset(createdRelease, assetUpload);
-            }
-
-            await GitHubTasks.GitHubClient.Repository.Release.Edit(owner, name, createdRelease.Id, new ReleaseUpdate { Draft = false });
+            GitHubReleases.CreateOrUpdate(release);
         });
 
-    Target Publish => _ => _
-        .Requires(() => GitRepository.CurrentCommitHasVersionTag())
+    Step Publish => _ => _
+        .Requires(() => VersionTag)
         .DependsOn(PublishPackageToNuGet, PublishPackageToGithub, PublishGitHubRelease);
 }

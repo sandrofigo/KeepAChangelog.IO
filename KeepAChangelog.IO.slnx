@@ -1,0 +1,7 @@
+<Solution>
+  <Project Path="build/_build.csproj">
+    <Build Project="false" />
+  </Project>
+  <Project Path="KeepAChangelog.IO.Tests/KeepAChangelog.IO.Tests.csproj" />
+  <Project Path="KeepAChangelog.IO/KeepAChangelog.IO.csproj" />
+</Solution>
