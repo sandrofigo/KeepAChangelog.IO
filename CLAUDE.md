@@ -8,13 +8,13 @@ KeepAChangelog.IO is a zero-dependency .NET library (NuGet package) for parsing,
 
 ## Commands
 
-The build is driven by NUKE (`build/Build.cs`); CI runs the same targets.
+The build is driven by [Baun](https://baun.dev) (`build/Build.cs`, steps are `Step` properties); CI runs the same steps via `./build.sh`. With the Baun CLI installed, `baun <Step>` runs a step from the repo root (it looks for the build only in the current folder or its `build` subfolder); `baun --help` lists steps and parameters.
 
-- Full pipeline (clean, restore, compile, validate CHANGELOG.md, test): `./build.cmd Test` (or `./build.ps1` / `./build.sh`). `Test` is the default target.
-- Build only: `dotnet build KeepAChangelog.IO.sln`
-- Run tests: `dotnet test KeepAChangelog.IO.sln`
+- Full pipeline (clean, restore, compile, validate CHANGELOG.md, test): `./build.cmd Test` (or `./build.ps1` / `./build.sh` / `baun`). `Test` is the entry step.
+- Build only: `dotnet build KeepAChangelog.IO.slnx`
+- Run tests: `dotnet test KeepAChangelog.IO.slnx`
 - Single test: `dotnet test --filter "FullyQualifiedName~ChangelogTests.ToString_ValidChangelog_IsSameAsOriginal"`
-- Reformat the repo's own CHANGELOG.md with the library: `./build.cmd FormatChangelog`
+- Reformat the repo's own CHANGELOG.md: `./build.cmd FormatChangelog`
 
 ## Architecture
 
@@ -29,5 +29,5 @@ Tests use xUnit v3 with Verify snapshot testing, run through Microsoft.Testing.P
 
 ## Repository conventions
 
-- The repo's own `CHANGELOG.md` must round-trip exactly through the library — the `ValidateChangelog` build target fails otherwise. Add user-facing changes under `## [Unreleased]` in the same style as existing entries (e.g. "Added `X` method to `Y`").
-- Releases are published by pushing a `vX.Y.Z` tag; the `release` workflow runs `./build.cmd Publish`, which takes the package version from the tag and pushes to NuGet and GitHub Packages and creates a GitHub release from the latest changelog release.
+- The repo's own `CHANGELOG.md` must be formatted — the `ValidateChangelog` build step fails otherwise; `FormatChangelog` fixes it. Add user-facing changes under `## [Unreleased]` in the same style as existing entries (e.g. "Added `X` method to `Y`").
+- Releases are published by pushing a `vX.Y.Z` tag; the `release` workflow runs `./build.sh Publish`, which takes the package version from the tag and pushes to NuGet and GitHub Packages and creates a GitHub release with the notes of the changelog release matching the tag.

@@ -14,6 +14,6 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Run pipeline
-        run: ./build.cmd Test
+        run: ./build.sh Test
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
