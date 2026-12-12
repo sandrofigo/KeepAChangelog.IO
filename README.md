@@ -163,24 +163,26 @@ Parsing has a few rules to be aware of:
 - Entries must be placed under a category heading.
 - Text inside a release that is not part of a category or entry is not preserved.
 
-## Upgrading to 2.0
-
-- `Changelog.Format` was renamed to `Changelog.FormatFile`
-- `Changelog.Parse` now throws `ChangelogParseException` for unknown categories and entries without a category heading
-
-See the [changelog](https://github.com/sandrofigo/KeepAChangelog.IO/blob/main/CHANGELOG.md) for all changes.
-
 ## Contributing
 
 Support this project with a ⭐️, open an issue or if you feel adventurous and would like to extend the functionality open a pull request.
 
-To build and run the tests:
+The build uses [Baun](https://baun.dev), with its steps in `build/Build.cs`. To build and run the tests:
 
 ```
 ./build.cmd Test
 ```
 
-The repository's own `CHANGELOG.md` is validated by the build and must be formatted exactly as the library would write it. Run `./build.cmd FormatChangelog` to format it.
+`./build.ps1` and `./build.sh` do the same on PowerShell and Linux or macOS, and install the .NET SDK if it's missing. You can also install the Baun CLI and run steps directly from the repository root, for example:
+
+```
+dotnet tool install -g Baun.Cli
+baun Test
+```
+
+`baun --help` lists all steps and parameters.
+
+The repository's own `CHANGELOG.md` is validated by the build and must be formatted exactly as the library would write it. Run `./build.cmd FormatChangelog` (or `baun FormatChangelog`) to format it.
 
 ## License
 
