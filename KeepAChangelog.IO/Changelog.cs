@@ -114,7 +114,7 @@ public class Changelog
         var changelog = new Changelog
         {
             Title = DefaultTitle,
-            Description = DefaultDescription
+            Description = string.Join(Environment.NewLine, SplitLines(DefaultDescription))
         };
         changelog.Releases.Add(new Release());
         return changelog;
@@ -287,12 +287,27 @@ public class Changelog
                     Match releaseDate = Regex.Match(line, @"(\d+)-(\d+)-(\d+)");
                     bool isYanked = line.Contains(Release.YankedSymbol);
 
-                    changelog.Releases.Add(new Release
+                    var release = new Release
                     {
                         Version = version,
                         ReleaseDate = releaseDate.Success ? new ReleaseDate(int.Parse(releaseDate.Groups[1].Value.Trim()), int.Parse(releaseDate.Groups[2].Value.Trim()), int.Parse(releaseDate.Groups[3].Value.Trim())) : null,
                         IsYanked = isYanked
-                    });
+                    };
+
+                    // An unreleased section that appears more than once is merged into the first one.
+                    // It is moved to the end of the list because categories are added to the last release.
+                    // The name is checked too, so versions that are only missing a date are not merged.
+                    Release? existingUnreleased = null;
+                    if (release.IsUnreleased && string.Equals(version, Release.UnreleasedVersionString, StringComparison.OrdinalIgnoreCase))
+                        existingUnreleased = changelog.Releases.FirstOrDefault(other => other.IsUnreleased && string.Equals(other.Version, version, StringComparison.OrdinalIgnoreCase));
+
+                    if (existingUnreleased is not null)
+                    {
+                        changelog.Releases.Remove(existingUnreleased);
+                        existingUnreleased.IsYanked |= isYanked;
+                    }
+
+                    changelog.Releases.Add(existingUnreleased ?? release);
 
                     context = ParsingContext.EntryCategory;
 

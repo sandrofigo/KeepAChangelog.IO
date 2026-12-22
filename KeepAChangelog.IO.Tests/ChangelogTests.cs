@@ -76,6 +76,101 @@ public class ChangelogTests
     }
 
     [Fact]
+    public void ToString_ChangelogWithDuplicateUnreleasedSectionsAndCategories_AreMerged()
+    {
+        Changelog changelog = Changelog.Parse(
+            """
+            # Changelog
+
+            Description
+
+            ## [Unreleased]
+
+            ### Added
+
+            - Added 1
+
+            ### Fixed
+
+            - Fixed 1
+
+            ### Added
+
+            - Added 2
+
+            ## [1.0.0] - 2025-01-01
+
+            ### Added
+
+            - Released
+
+            ## [Unreleased]
+
+            ### Added
+
+            - Added 3
+
+            ### Removed
+
+            - Removed 1
+            """);
+
+        changelog.ToString().ReplaceLineEndings().ShouldBe(
+            """
+            # Changelog
+
+            Description
+
+            ## [Unreleased]
+
+            ### Added
+
+            - Added 1
+            - Added 2
+            - Added 3
+
+            ### Removed
+
+            - Removed 1
+
+            ### Fixed
+
+            - Fixed 1
+
+            ## [1.0.0] - 2025-01-01
+
+            ### Added
+
+            - Released
+            """.ReplaceLineEndings());
+    }
+
+    [Fact]
+    public void Parse_VersionWithoutDate_IsNotMergedIntoUnreleased()
+    {
+        Changelog changelog = Changelog.Parse(
+            """
+            # Changelog
+
+            Description
+
+            ## [Unreleased]
+
+            ### Added
+
+            - A
+
+            ## [1.2.0]
+
+            ### Added
+
+            - B
+            """);
+
+        changelog.Releases.Select(release => release.Version).ShouldBe(["Unreleased", "1.2.0"]);
+    }
+
+    [Fact]
     public void FormatFile_UnorderedFile_RewritesOrdered()
     {
         string path = Path.GetTempFileName();
@@ -445,6 +540,14 @@ public class ChangelogTests
     public void GetLatestRelease_OnlyUnreleased_ReturnsNull()
     {
         Changelog.Create().GetLatestRelease().ShouldBeNull();
+    }
+
+    [Fact]
+    public void Create_DefaultDescription_UsesPlatformLineEndings()
+    {
+        string description = Changelog.Create().Description;
+
+        description.ShouldBe(description.ReplaceLineEndings());
     }
 
     [Fact]
